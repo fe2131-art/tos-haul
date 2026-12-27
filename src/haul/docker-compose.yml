@@ -1,0 +1,256 @@
+# ============================================================
+# Haul 0.2.5 for TOS 7 (#1098)
+# - Upstream: https://github.com/firsttris/haul
+#   (AGPL-3.0, see upstream-LICENSE.txt; GitHub repo license
+#   field says AGPL-3.0, LICENSE text itself settles it:
+#   34,522 B, sha256
+#   4df3c306dddaaf4baffdff5ca820cc679ac8cd6dc263c6a74517783e42fa7a3b,
+#   the canonical AGPL-3.0 text. NOTICE adds a section 7(b)
+#   attribution term: "Haul by Tristan Teufel" with a link to
+#   https://github.com/firsttris/haul. Hoster plugins are
+#   GPL-3.0-or-later, based in part on JDownloader's code.
+#   No carve-out, no commercial licence.)
+#   Image definition is the upstream repo itself
+#   (docker/Dockerfile, built by
+#   .github/workflows/release.yml via the shared
+#   firsttris/workflows docker-release.yml for linux/amd64,
+#   linux/arm64; push to docker.io/tristanteu/haul with
+#   :x.y.z, :x.y, :latest -- this is the official image, not
+#   a third-party mirror. The repo has git tag v0.2.5 and a
+#   GitHub release v0.2.5, published 2026-12-27.)
+# - Image: tristanteu/haul:0.2.5 on Docker Hub.
+#   Measured via the Hub + registry APIs on 2026-12-28:
+#   amd64 303,657,352 B
+#   sha256:8a33114ff185faf821e8af7569aca65ee91774f64c632bd7c2447a05341ee7cb,
+#   arm64 284,727,364 B
+#   sha256:0b4aa1c2fd297a45c443706f540ae2749dfea654783bb877a9c795d8e46538d4;
+#   manifest index sha256:d77b400cf572502c3fd35cbc98b9024b12eb98a103dcff850047fb104807243b.
+#   The version tag 0.2.5 is pinned; latest is prohibited.
+#   The image config (both arches) says User null (root
+#   default), Entrypoint ["/usr/bin/tini", "--"], Cmd
+#   ["haul"], ExposedPorts 8080/tcp + 9666/tcp, Volumes
+#   /config + /downloads/tmp + /downloads/done, HEALTHCHECK
+#   (bash /dev/tcp probe of GET /api/health, interval 30s,
+#   timeout 5s, no start period).
+# - License: AGPL-3.0 (hoster plugins GPL-3.0-or-later).
+# - Single container, ONE published port: Web UI on 8080
+#   inside, 19712 on the NAS (the x-app-meta web port).
+#   Plain HTTP, no TLS. The server listens on 0.0.0.0:8080
+#   by default (HAUL_LISTEN). 9666/tcp is the Click'n'Load
+#   listener: upstream says "Always bind port 9666 to
+#   127.0.0.1 only" (docs/click-n-load.md) and the compose
+#   publishes it only as 127.0.0.1:9666:9666, so this
+#   package does NOT map it to the host at all. The browser
+#   extension handles Click'n'Load inside the page and
+#   talks to Haul's API on 8080, so extension Click'n'Load
+#   keeps working with 8080 published only.
+# - Non-root: the image declares no USER (root default) and
+#   ships no non-root user, but upstream documents
+#   user: "1000:1000" as the official non-root recipe
+#   (docs/installation.md "Without root in the container";
+#   the Unraid template runs --user 99:100). This package
+#   uses user "1000:1000" (the TOS uid-1000 convention).
+#   No root_exemption is needed: root is avoided, so V1
+#   does not apply. cap_drop: [ALL] and
+#   security_opt: ["no-new-privileges:true"] are also in
+#   the upstream recipe but are NOT in this draft: whether
+#   TOS accepts those two keys is unconfirmed, and user:
+#   alone satisfies V1. The pipeline check run decides
+#   whether to add them.
+# - D18 fallback (live dir): the stock binary stops with
+#   "Permission denied" when a volume is not writable
+#   (docs/installation.md). If the TOS review lab creates
+#   appdata root-owned, uid 1000 cannot write and the
+#   container dies before serving anything. The wrapper
+#   therefore probes writability of each of the three
+#   mounts with a touch probe and, for mounts that fail,
+#   redirects ONLY via the app's own environment variables
+#   (HAUL_CONFIG_DIR, HAUL_TMP_DIR, HAUL_DONE_DIR) to
+#   /tmp/haul-live. No directory is copied (the cp -a mode
+#   trap of 2026-12-20 cannot fire); readable existing
+#   /config files are imported file-by-file with chmod 600
+#   right after the copy. If /config/secret exists but is
+#   not readable, haul.db is NOT imported either (a
+#   database whose accounts cannot be decrypted is a
+#   half-broken state; a fresh key + fresh DB is the
+#   coherent outcome) and a WARNING is logged. On a normal
+#   install the mounts are writable and the fallback never
+#   fires. This design differs from the Tile38 -2 /
+#   Pluton -2 / GOFF -3 live-dir fallbacks (env
+#   redirection instead of file copying), but it is still
+#   Phase C's decision point in the boot check: if the
+#   fallback itself breaks startup, redesign before
+#   submitting -- the same implementation is NOT reused
+#   unverified (Tile38/Pluton/GOFF lesson).
+# - Auth (S4): first-run setup. There is NO default
+#   password: the first visit asks for a login, created
+#   with the setup code from the container log
+#   ("Haul setup code: K7QM-2XRD-94TB", a new code at
+#   every start until a login exists; source
+#   crates/haul/src/auth/setup.rs). HAUL_USER /
+#   HAUL_PASSWORD are NOT set (they would be literal
+#   credentials in the compose file). The .lang / Remarks
+#   disclose the first-run-setup shape.
+# - APP_SECRET is NOT set (F10: no literal secret in the
+#   compose file). Upstream's default applies: Haul makes
+#   the key on the first start and keeps it in
+#   /config/secret (mode 600). Back up /config: without
+#   the key, the saved hoster accounts cannot be read.
+# - Telemetry (C8): no telemetry (code search: telemetry
+#   1 hit in bun.lock only, sentry/posthog 0). Haul checks
+#   its own releases on GitHub once a day (sends only its
+#   version in the User-Agent; switch off in Settings ->
+#   General) and updates its bundled yt-dlp copy once a
+#   day from yt-dlp's GitHub releases (checksum-verified
+#   via SHA2-256SUMS; HAUL_YTDLP_RELEASE=off disables it).
+#   Hoster accounts, proxies and captcha services connect
+#   only when configured in the UI. The Cloudflare solver
+#   (byparr) is NOT included: single-container package,
+#   HAUL_CF_SOLVER unset.
+# - Healthcheck: the image ships one (bash /dev/tcp probe
+#   of GET /api/health, interval 30s, timeout 5s, no start
+#   period), and the compose repeats an equivalent probe
+#   with curl (installed in the image) so verify sees a
+#   real healthcheck key with a real probe. Not a
+#   --version probe. The compose adds retries 3 and a 60s
+#   start-period because the first start copies yt-dlp to
+#   /config/bin, creates the DB and generates the key; the
+#   boot check measures the real first-start time and the
+#   start-period is adjusted here (compose-side override)
+#   if 60s proves wrong.
+# - HOME: the image config sets no HOME env var, and the
+#   Rust binary does not use home_dir (code search 0
+#   hits). That is UNMEASURED at runtime: boot-check
+#   Phase D runs with HOME unset (close to the TOS
+#   default) and, if startup fails there, the fix is to
+#   add HOME=/tmp to the environment below (writable;
+#   /config cannot be used because D18 may make it
+#   unwritable). yt-dlp/Deno may want HOME for video
+#   downloads only; video downloads are out of the boot
+#   check's scope.
+# - Beta: upstream marks the project Beta (README badge).
+#   The .lang / Remarks say so.
+# - read_only is NOT set (not a TOS package requirement;
+#   the app writes its state to /config by design).
+# - Volumes: three mounts, all under the TOS appdata tree.
+#   /config holds the SQLite DB (haul.db), the account key
+#   (secret, mode 600), own plugins (plugins/), scripts
+#   (scripts/) and the yt-dlp copy (bin/yt-dlp).
+#   /downloads/tmp holds downloads in progress (<id>.part)
+#   and /downloads/done holds finished downloads, one
+#   folder per package (archives are extracted there).
+# - stop_grace_period 30s is upstream's own setting
+#   ("Time to save the progress of running downloads
+#   before Docker kills it").
+# ============================================================
+version: "3.8"
+
+services:
+  __APP_ID__:
+    image: tristanteu/haul:0.2.5
+    container_name: __APP_ID__
+    restart: unless-stopped
+    stop_grace_period: 30s
+    user: "1000:1000"
+    environment:
+      - TZ=UTC
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/config:/config
+      - /Volume1/DockerAppData/__APP_ID__/downloads/tmp:/downloads/tmp
+      - /Volume1/DockerAppData/__APP_ID__/downloads/done:/downloads/done
+    ports:
+      - "19712:8080"
+    # Wrapper entrypoint (sh -c: the image is Debian, so
+    # /bin/sh exists). It (1) touch-probes writability of
+    # /config, /downloads/tmp and /downloads/done, (2) when
+    # a mount is not writable, redirects it via the app's
+    # own env vars (HAUL_CONFIG_DIR, HAUL_TMP_DIR,
+    # HAUL_DONE_DIR) to a live dir under /tmp (D18; data in
+    # the live dir does not survive a container recreation),
+    # importing readable existing /config files file-by-file
+    # with chmod 600 right after the copy (secret first;
+    # haul.db is skipped when the secret exists but cannot
+    # be read, because the saved accounts would be
+    # unreadable anyway), (3) then execs the stock binary
+    # so PID 1 and signal forwarding stay with tini.
+    # A DB file that exists but is not readable is logged
+    # as a WARNING instead of being silently skipped
+    # (wave237 run 2: the harness caught a silent skip --
+    # secret made readable, haul.db root-owned 640 -- that
+    # lost the imported login).
+    # No sed is used in the wrapper (the YAML
+    # double-quoted-scalar sed `a\` trap of 2026-12-27
+    # cannot fire).
+    entrypoint:
+      - /usr/bin/tini
+      - --
+      - /bin/sh
+      - -c
+      - |
+        # WRAPPER-BEGIN
+        LIVE="/tmp/haul-live"
+        SECRET_LOST=0
+        if touch /config/.haul-write-probe 2>/dev/null; then
+          rm -f /config/.haul-write-probe
+        else
+          echo "[haul-wrapper] WARNING: /config is not writable (TOS appdata root-owned?); using live dir /tmp/haul-live/config -- settings and the account key will not survive a container recreation" >&2
+          mkdir -p "$LIVE/config" "$LIVE/config/plugins" "$LIVE/config/scripts" "$LIVE/config/bin"
+          if [ -f /config/secret ] && [ -r /config/secret ]; then
+            cp /config/secret "$LIVE/config/secret" 2>/dev/null && chmod 600 "$LIVE/config/secret" 2>/dev/null || echo "[haul-wrapper] WARNING: could not import /config/secret" >&2
+          elif [ -f /config/secret ]; then
+            echo "[haul-wrapper] WARNING: /config/secret exists but is not readable -- saved hoster accounts will be unreadable; starting with a fresh key" >&2
+            SECRET_LOST=1
+          fi
+          if [ "$SECRET_LOST" = "0" ]; then
+            for f in haul.db haul.db-wal haul.db-shm; do
+              if [ -f "/config/$f" ] && [ -r "/config/$f" ]; then
+                cp "/config/$f" "$LIVE/config/$f" 2>/dev/null && chmod 600 "$LIVE/config/$f" 2>/dev/null || echo "[haul-wrapper] WARNING: could not import /config/$f" >&2
+              elif [ -f "/config/$f" ]; then
+                echo "[haul-wrapper] WARNING: /config/$f exists but is not readable -- it will not be imported; the login and saved state in that file will not carry over" >&2
+              fi
+            done
+          else
+            echo "[haul-wrapper] WARNING: skipping haul.db import -- the account key could not be read, so a fresh database is the coherent state" >&2
+          fi
+          for sub in plugins scripts; do
+            if [ -d "/config/$sub" ]; then
+              find "/config/$sub" -type f 2>/dev/null | while read -r src; do
+                rel="${src#/config/$sub/}"
+                mkdir -p "$LIVE/config/$sub/$(dirname "$rel")"
+                cp "$src" "$LIVE/config/$sub/$rel" 2>/dev/null && chmod u+w "$LIVE/config/$sub/$rel" 2>/dev/null || echo "[haul-wrapper] WARNING: could not import $src" >&2
+              done
+            fi
+          done
+          chmod -R u+w "$LIVE/config" 2>/dev/null
+          export HAUL_CONFIG_DIR="$LIVE/config"
+        fi
+        if touch /downloads/tmp/.haul-write-probe 2>/dev/null; then
+          rm -f /downloads/tmp/.haul-write-probe
+        else
+          echo "[haul-wrapper] WARNING: /downloads/tmp is not writable; using live dir /tmp/haul-live/tmp -- downloads in progress will not survive a container recreation" >&2
+          mkdir -p "$LIVE/tmp"
+          export HAUL_TMP_DIR="$LIVE/tmp"
+        fi
+        if touch /downloads/done/.haul-write-probe 2>/dev/null; then
+          rm -f /downloads/done/.haul-write-probe
+        else
+          echo "[haul-wrapper] WARNING: /downloads/done is not writable; using live dir /tmp/haul-live/done -- finished downloads will not survive a container recreation" >&2
+          mkdir -p "$LIVE/done"
+          export HAUL_DONE_DIR="$LIVE/done"
+        fi
+        exec /usr/local/bin/haul
+        # WRAPPER-END
+    # Healthcheck: equivalent to the image's own probe
+    # (GET /api/health expecting {"status":"ok"}), with
+    # curl (installed in the image) instead of bash /dev/tcp.
+    healthcheck:
+      test: ["CMD", "sh", "-c", "curl -fs http://127.0.0.1:8080/api/health | grep -q ok || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+x-app-meta:
+  web:
+    port: 19712
+    protocol: http
