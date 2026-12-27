@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Haul: a download arrow dropping into a tray. Self-drawn, no trademark. -->
+  <polygon points="26,6 38,6 38,26 46,26 32,44 18,26 26,26" fill="#e8a13a" stroke="#16324f" stroke-width="2" stroke-linejoin="round"/>
+  <rect x="10" y="48" width="44" height="9" rx="2" fill="#2f6fb2" stroke="#16324f" stroke-width="2"/>
+</svg>
